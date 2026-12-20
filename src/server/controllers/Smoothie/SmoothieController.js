@@ -52,6 +52,7 @@ import { in2mm, mapPositionToUnits, mapValueToUnits } from '../utils/units';
 import SmoothieRunner from './SmoothieRunner';
 import {
   SMOOTHIE,
+  SMOOTHIE_ACTIVE_STATE_ALARM,
   SMOOTHIE_ACTIVE_STATE_HOLD,
   SMOOTHIE_REALTIME_COMMANDS
 } from './constants';

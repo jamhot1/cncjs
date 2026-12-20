@@ -445,7 +445,7 @@ describe('MarlinController', () => {
         'M3 S10000',
         'G4 S2',
         'G1 Z-1 F100',
-        'G1 F500',
+        'G1 F100',
         'G1 X15 F500',
         'M5',
         '%wait ; Wait for the planner to empty',

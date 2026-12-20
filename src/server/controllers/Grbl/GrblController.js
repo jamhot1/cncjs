@@ -52,6 +52,7 @@ import { in2mm, mapPositionToUnits, mapValueToUnits } from '../utils/units';
 import GrblRunner from './GrblRunner';
 import {
   GRBL,
+  GRBL_ACTIVE_STATE_ALARM,
   GRBL_ACTIVE_STATE_RUN,
   GRBL_ACTIVE_STATE_HOLD,
   GRBL_REALTIME_COMMANDS,

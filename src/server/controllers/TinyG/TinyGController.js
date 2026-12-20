@@ -53,6 +53,7 @@ import { in2mm, mapPositionToUnits, mapValueToUnits } from '../utils/units';
 import TinyGRunner from './TinyGRunner';
 import {
   TINYG,
+  TINYG_MACHINE_STATE_ALARM,
   TINYG_PLANNER_BUFFER_LOW_WATER_MARK,
   TINYG_PLANNER_BUFFER_HIGH_WATER_MARK,
   TINYG_SERIAL_BUFFER_LIMIT,

@@ -148,7 +148,12 @@ class StartFromLineModal extends PureComponent {
     const decimals = units === 'in' ? 4 : 3;
     const modalState = analysis && analysis.valid ? analysis.modal : {};
     const pos = analysis && analysis.valid ? analysis.position : { x: 0, y: 0, z: 0 };
-    const warnings = plan.valid ? plan.warnings : (analysis && analysis.valid ? analysis.warnings : []);
+    let warnings = [];
+    if (plan.valid) {
+      warnings = plan.warnings;
+    } else if (analysis && analysis.valid) {
+      warnings = analysis.warnings;
+    }
     const spindleActive = modalState.spindle === 'M3' || modalState.spindle === 'M4';
     const coolantActive = Array.isArray(modalState.coolant) && modalState.coolant.length > 0;
     const preambleText = plan.valid
@@ -219,9 +224,9 @@ class StartFromLineModal extends PureComponent {
             <div className={styles.modalWarningWarn}>
               {i18n._('Safety check: confirm workpiece clamps are clear, work zero is set, and the tool can safely retract to Clearance Z before starting.')}
             </div>
-            {warnings.map((warning, idx) => (
+            {warnings.map((warning) => (
               <div
-                key={`${warning.code}-${idx}`}
+                key={`${warning.code}-${warning.severity}-${JSON.stringify(warning.params || {})}`}
                 className={classNames({
                   [styles.modalWarningDanger]: warning.severity === 'danger',
                   [styles.modalWarningWarn]: warning.severity === 'warning',

@@ -333,7 +333,13 @@ class Visualizer extends Component {
 
         if (isIdle && state.gcode.ready) {
           this.gcodeVisualizer.setCompletedLines(Math.max(0, startLine - 1));
-          if (startLine !== prevStartLine || prevWorkflowState !== state.workflow.state || prevClearanceZ !== nextClearanceZ || prevState.gcode.ready !== state.gcode.ready) {
+          const shouldUpdatePreview = (
+            startLine !== prevStartLine ||
+            prevWorkflowState !== state.workflow.state ||
+            prevClearanceZ !== nextClearanceZ ||
+            prevState.gcode.ready !== state.gcode.ready
+          );
+          if (shouldUpdatePreview) {
             this.updatePreviewToolhead();
             needUpdateScene = true;
           }

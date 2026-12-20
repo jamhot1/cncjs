@@ -105,9 +105,12 @@ class Dashboard extends PureComponent {
       const { sent = 0, total = 0, programLine = null } = state.gcode;
       const isIdle = get(state, 'workflow.state') === WORKFLOW_STATE_IDLE;
       const startLine = get(state, 'startFromLine.startLine', 1);
-      const scrollToIndex = (isIdle && startLine > 1)
-        ? startLine - 1
-        : (typeof programLine === 'number' ? programLine : sent);
+      let scrollToIndex = sent;
+      if (isIdle && startLine > 1) {
+        scrollToIndex = startLine - 1;
+      } else if (typeof programLine === 'number') {
+        scrollToIndex = programLine;
+      }
       const { virtualList } = this.state;
       const rowHeight = 20;
 

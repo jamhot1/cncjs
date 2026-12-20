@@ -12,9 +12,29 @@ class StartFromLineControl extends PureComponent {
     analysis: PropTypes.object,
   };
 
+  containerEl = null;
+
+  setContainerRef = (node) => {
+    this.containerEl = node;
+  };
+
   stopEvent = (event) => {
     event.stopPropagation();
   };
+
+  componentDidMount() {
+    if (this.containerEl) {
+      this.containerEl.addEventListener('mousedown', this.stopEvent);
+      this.containerEl.addEventListener('wheel', this.stopEvent);
+    }
+  }
+
+  componentWillUnmount() {
+    if (this.containerEl) {
+      this.containerEl.removeEventListener('mousedown', this.stopEvent);
+      this.containerEl.removeEventListener('wheel', this.stopEvent);
+    }
+  }
 
   handleRangeChange = (event) => {
     const value = Number(event.currentTarget.value);
@@ -50,11 +70,10 @@ class StartFromLineControl extends PureComponent {
 
     return (
       <div
+        ref={this.setContainerRef}
         className={styles.scrubberBar}
         role="region"
         aria-label={i18n._('Start from line scrubber')}
-        onMouseDown={this.stopEvent}
-        onWheel={this.stopEvent}
       >
         <div className={styles.scrubberHeader}>
           <div className={styles.scrubberControls}>
