@@ -8,6 +8,7 @@ import fsp from 'fs/promises';
 import * as gcodeParser from 'gcode-parser';
 import _ from 'lodash';
 import * as autolevel from '../../lib/autolevel';
+import { buildStartFromLinePlan } from '../../lib/start-from-line';
 import SerialConnection from '../../lib/SerialConnection';
 import EventTrigger from '../../lib/EventTrigger';
 import Feeder from '../../lib/Feeder';
@@ -1402,6 +1403,53 @@ class MarlinController {
           this.command('gcode:start');
         },
         'gcode:start': () => {
+          const [options] = args;
+          const callback = (typeof args[args.length - 1] === 'function') ? args[args.length - 1] : noop;
+          const startLine = Number(_.get(options, 'startLine', 0)) || 0;
+
+          if (startLine > 1) {
+            if (this.workflow.state !== WORKFLOW_STATE_IDLE) {
+              const err = new Error('Cannot start from line while a workflow is active');
+              log.error(err.message);
+              callback(err);
+              return;
+            }
+            if (!this.sender.state.gcode) {
+              const err = new Error('No G-code loaded');
+              log.error(err.message);
+              callback(err);
+              return;
+            }
+
+            const plan = buildStartFromLinePlan(this.sender.state.gcode, {
+              ...options,
+              startLine,
+              controllerType: this.type,
+            });
+            if (!plan.valid) {
+              log.error(`Invalid start-from-line request: ${plan.error}`);
+              callback(new Error(plan.error));
+              return;
+            }
+
+            this.event.trigger('gcode:start');
+            this.workflow.start();
+            this.feeder.reset();
+
+            const ok = this.sender.startFrom(plan.startIndex, plan.preamble, plan.lineOverrides);
+            if (!ok) {
+              this.workflow.stop();
+              const err = new Error('Failed to initialize sender for start-from-line');
+              log.error(err.message);
+              callback(err);
+              return;
+            }
+
+            this.sender.next();
+            callback(null, this.sender.toJSON());
+            return;
+          }
+
           this.event.trigger('gcode:start');
 
           this.workflow.start();

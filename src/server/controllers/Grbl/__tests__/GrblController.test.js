@@ -603,6 +603,78 @@ describe('GrblController', () => {
 
       expect(writes).toEqual([]);
     });
+
+    test('gcode:start with startLine streams safety preamble before resumed line', () => {
+      const { controller, writes } = setup();
+      const program = [
+        'G21',
+        'G90',
+        'G54',
+        'M3 S12000',
+        'G0 Z10',
+        'G0 X10 Y20',
+        'G1 Z-2 F150',
+        'G1 X30 Y20 F800',
+        'X50 Y40',
+        'M5',
+      ].join('\n');
+
+      controller.command('gcode:load', 'part.gcode', program);
+      const cb = jest.fn();
+      controller.command('gcode:start', {
+        startLine: 9,
+        clearanceZ: 10,
+        plungeFeedrate: 150,
+        spindleDelay: 3,
+      }, cb);
+
+      expect(cb).toHaveBeenCalledWith(null, expect.objectContaining({
+        startLine: 9,
+      }));
+      expect(controller.workflow.state).toBe(WORKFLOW_STATE_RUNNING);
+      expect(writes.map(write => write.data)).toEqual([
+        'G21\n',
+        'G54\n',
+        'G94\n',
+        'G90\n',
+        'G0 Z10\n',
+        'G0 X30 Y20\n',
+        'M3 S12000\n',
+        'G4 P3\n',
+        'G1 Z-2 F150\n',
+        'G1 F800\n',
+        'G1 X50 Y40\n',
+        'M5\n',
+        'G4 P0.5\n',
+      ]);
+
+      controller.command('gcode:stop');
+      expect(controller.sender.state.total).toBe(11);
+      expect(controller.sender.toJSON().startLine).toBeUndefined();
+    });
+
+    test('gcode:start with startLine rejects alarm, running, unloaded, and out-of-range states', () => {
+      const { controller, writes } = setup();
+      const unloadedCb = jest.fn();
+      controller.command('gcode:start', { startLine: 2 }, unloadedCb);
+      expect(unloadedCb.mock.calls[0][0]).toBeInstanceOf(Error);
+      expect(writes).toEqual([]);
+
+      controller.command('gcode:load', 'part.gcode', SHORT_PROGRAM);
+      controller.runner.state.status.activeState = 'Alarm';
+      controller.state = controller.runner.state;
+      const alarmCb = jest.fn();
+      controller.command('gcode:start', { startLine: 2 }, alarmCb);
+      expect(alarmCb.mock.calls[0][0]).toBeInstanceOf(Error);
+      expect(writes).toEqual([]);
+
+      controller.runner.state.status.activeState = 'Idle';
+      controller.state = controller.runner.state;
+      const rangeCb = jest.fn();
+      controller.command('gcode:start', { startLine: 99 }, rangeCb);
+      expect(rangeCb.mock.calls[0][0]).toBeInstanceOf(Error);
+      expect(writes).toEqual([]);
+    });
   });
 
   describe('deprecated aliases', () => {

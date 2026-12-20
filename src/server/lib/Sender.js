@@ -143,6 +143,12 @@ class Sender extends events.EventEmitter {
 
     dataFilter = null;
 
+    originalLines = [];
+
+    startIndex = 0;
+
+    preambleCount = 0;
+
     // @param {number} [type] Streaming protocol type. 0 for send-response, 1 for character-counting.
     // @param {object} [options] The options object.
     // @param {number} [options.bufferSize] The buffer size used in character-counting streaming protocol. Defaults to 127.
@@ -223,7 +229,7 @@ class Sender extends events.EventEmitter {
     }
 
     toJSON() {
-      return {
+      const json = {
         sp: this.sp.type,
         hold: this.state.hold,
         holdReason: this.state.holdReason,
@@ -238,6 +244,18 @@ class Sender extends events.EventEmitter {
         elapsedTime: this.state.elapsedTime,
         remainingTime: this.state.remainingTime
       };
+
+      if (this.startIndex > 0 || this.preambleCount > 0) {
+        json.startLine = this.startIndex + 1;
+        json.preambleCount = this.preambleCount;
+        json.originalTotal = this.originalLines.length;
+        json.programLine = Math.min(
+          this.originalLines.length,
+          this.startIndex + Math.max(0, this.state.sent - this.preambleCount)
+        );
+      }
+
+      return json;
     }
 
     hold(reason) {
@@ -272,6 +290,9 @@ class Sender extends events.EventEmitter {
       if (this.sp) {
         this.sp.clear();
       }
+      this.originalLines = lines.slice();
+      this.startIndex = 0;
+      this.preambleCount = 0;
       this.state.hold = false;
       this.state.holdReason = null;
       this.state.name = name;
@@ -296,6 +317,9 @@ class Sender extends events.EventEmitter {
       if (this.sp) {
         this.sp.clear();
       }
+      this.originalLines = [];
+      this.startIndex = 0;
+      this.preambleCount = 0;
       this.state.hold = false;
       this.state.holdReason = null;
       this.state.name = '';
@@ -374,6 +398,52 @@ class Sender extends events.EventEmitter {
       return true;
     }
 
+    // Prepares the sender to stream from a mid-program line with an optional safety preamble.
+    // @return {boolean} Returns true on success, false otherwise.
+    startFrom(startIndex = 0, preambleLines = [], lineOverrides = {}) {
+      if (!this.state.gcode) {
+        return false;
+      }
+
+      if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= this.originalLines.length) {
+        return false;
+      }
+
+      if (this.sp) {
+        this.sp.clear();
+      }
+
+      const preamble = Array.isArray(preambleLines)
+        ? preambleLines.map((line) => String(line).trim()).filter((line) => line.length > 0)
+        : [];
+      const bodyLines = this.originalLines.slice(startIndex);
+
+      if (lineOverrides && typeof lineOverrides === 'object') {
+        Object.keys(lineOverrides).forEach((key) => {
+          const idx = Number(key);
+          if (Number.isInteger(idx) && idx >= 0 && idx < bodyLines.length) {
+            bodyLines[idx] = String(lineOverrides[key]);
+          }
+        });
+      }
+
+      this.startIndex = startIndex;
+      this.preambleCount = preamble.length;
+      this.state.hold = false;
+      this.state.holdReason = null;
+      this.state.lines = preamble.concat(bodyLines);
+      this.state.total = this.state.lines.length;
+      this.state.sent = 0;
+      this.state.received = 0;
+      this.state.startTime = 0;
+      this.state.finishTime = 0;
+      this.state.elapsedTime = 0;
+      this.state.remainingTime = 0;
+      this.emit('change');
+
+      return true;
+    }
+
     // Rewinds the internal array pointer.
     // @return {boolean} Returns true on success, false otherwise.
     rewind() {
@@ -384,6 +454,10 @@ class Sender extends events.EventEmitter {
       if (this.sp) {
         this.sp.clear();
       }
+      this.startIndex = 0;
+      this.preambleCount = 0;
+      this.state.lines = this.originalLines.slice();
+      this.state.total = this.state.lines.length;
       this.state.hold = false; // clear hold off state
       this.state.holdReason = null;
       this.state.sent = 0;

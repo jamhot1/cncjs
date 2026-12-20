@@ -422,6 +422,37 @@ describe('MarlinController', () => {
       expect(writes.map(write => write.data)).toEqual(['G0 X0\n']);
     });
 
+    test('gcode:start with startLine uses G4 S dwell and omits G94 for Marlin', () => {
+      setup();
+      const program = 'G21\nG90\nM3 S10000\nG0 Z10\nG0 X5 Y5\nG1 Z-1 F100\nG1 X15 F500\nM5';
+      controller.command('gcode:load', 'test', program);
+      const cb = jest.fn();
+      controller.command('gcode:start', {
+        startLine: 7,
+        clearanceZ: 10,
+        plungeFeedrate: 100,
+        spindleDelay: 2,
+      }, cb);
+
+      expect(cb).toHaveBeenCalledWith(null, expect.objectContaining({
+        startLine: 7,
+      }));
+      expect(controller.sender.state.lines).toEqual([
+        'G21',
+        'G90',
+        'G0 Z10',
+        'G0 X5 Y5',
+        'M3 S10000',
+        'G4 S2',
+        'G1 Z-1 F100',
+        'G1 F500',
+        'G1 X15 F500',
+        'M5',
+        '%wait ; Wait for the planner to empty',
+      ]);
+      expect(writes.map(write => write.data)).toEqual(['G21\n']);
+    });
+
     test.each([
       ['start', 'gcode:start'],
       ['stop', 'gcode:stop'],

@@ -30,4 +30,22 @@ describe('GCodeVisualizer theme refresh', () => {
     const visualizer = new GCodeVisualizer();
     expect(() => visualizer.refreshColors()).not.toThrow();
   });
+
+  test('normalizes blank lines and tracks entry position for getFramePosition and setCompletedLines', () => {
+    const visualizer = new GCodeVisualizer();
+    visualizer.render('G0 X5 Y5\n\nG1 X10 Y0\n\nG1 X10 Y10');
+
+    expect(visualizer.frames.length).toBe(3);
+    expect(visualizer.getFramePosition(0)).toEqual({ x: 0, y: 0, z: 0 });
+    expect(visualizer.getFramePosition(1)).toEqual({ x: 5, y: 5, z: 0 });
+    expect(visualizer.getFramePosition(2)).toEqual({ x: 10, y: 0, z: 0 });
+
+    const workpiece = visualizer.group.children[0];
+    visualizer.setCompletedLines(2);
+    expect(visualizer.completedVertexCount).toBe(visualizer.frames[1].vertexIndex);
+    expect(workpiece.geometry.colorsNeedUpdate).toBe(true);
+
+    visualizer.setCompletedLines(0);
+    expect(visualizer.completedVertexCount).toBe(0);
+  });
 });

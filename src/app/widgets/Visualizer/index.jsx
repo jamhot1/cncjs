@@ -28,20 +28,29 @@ import Notifications from './Notifications';
 import Loading from './Loading';
 import Rendering from './Rendering';
 import WatchDirectory from './WatchDirectory';
+import StartFromLineControl from './StartFromLineControl';
+import StartFromLineModal from './StartFromLineModal';
+import {
+  analyzeGCodeAtLine,
+  parseNonEmptyLines,
+} from '../../../server/lib/start-from-line';
 import {
   // Units
   IMPERIAL_UNITS,
   METRIC_UNITS,
   // Grbl
   GRBL,
+  GRBL_ACTIVE_STATE_ALARM,
   GRBL_ACTIVE_STATE_RUN,
   // Marlin
   MARLIN,
   // Smoothie
   SMOOTHIE,
+  SMOOTHIE_ACTIVE_STATE_ALARM,
   SMOOTHIE_ACTIVE_STATE_RUN,
   // TinyG
   TINYG,
+  TINYG_MACHINE_STATE_ALARM,
   TINYG_MACHINE_STATE_RUN,
   // Workflow
   WORKFLOW_STATE_RUNNING,
@@ -51,6 +60,7 @@ import {
 import {
   CAMERA_MODE_PAN,
   CAMERA_MODE_ROTATE,
+  MODAL_START_FROM_LINE,
   MODAL_WATCH_DIRECTORY,
   NOTIFICATION_PROGRAM_ERROR,
   NOTIFICATION_M0_PROGRAM_PAUSE,
@@ -188,6 +198,50 @@ class VisualizerWidget extends PureComponent {
       heightmapVisible: false
     };
 
+    _cachedAnalysis = {
+      key: null,
+      value: null,
+    };
+
+    getStartFromLineAnalysis(gcodeContent, startLine, initialUnits) {
+      const key = `${startLine}|${initialUnits}|${gcodeContent.length}|${gcodeContent.slice(0, 64)}|${gcodeContent.slice(-64)}`;
+      if (this._cachedAnalysis.key === key) {
+        return this._cachedAnalysis.value;
+      }
+      const value = gcodeContent
+        ? analyzeGCodeAtLine(gcodeContent, startLine, { initialUnits })
+        : null;
+      this._cachedAnalysis = { key, value };
+      return value;
+    }
+
+    canRunJob() {
+      const { port, gcode, workflow } = this.state;
+      const controllerType = this.state.controller.type;
+      const controllerState = this.state.controller.state;
+
+      if (!port) {
+        return false;
+      }
+      if (!gcode.ready) {
+        return false;
+      }
+      if (!includes([WORKFLOW_STATE_IDLE, WORKFLOW_STATE_PAUSED], workflow.state)) {
+        return false;
+      }
+      if (controllerType === GRBL && get(controllerState, 'status.activeState') === GRBL_ACTIVE_STATE_ALARM) {
+        return false;
+      }
+      if (controllerType === SMOOTHIE && get(controllerState, 'status.activeState') === SMOOTHIE_ACTIVE_STATE_ALARM) {
+        return false;
+      }
+      if (controllerType === TINYG && get(controllerState, 'sr.machineState') === TINYG_MACHINE_STATE_ALARM) {
+        return false;
+      }
+
+      return true;
+    }
+
     handleHeightmapVisibilityChange = (heightmapVisible) => {
       if (heightmapVisible !== this.state.heightmapVisible) {
         this.setState({ heightmapVisible });
@@ -197,6 +251,53 @@ class VisualizerWidget extends PureComponent {
     actions = {
       changeHeightmapOpacity: (heightmapOpacity) => {
         this.setState({ heightmapOpacity });
+      },
+      setStartLine: (line) => {
+        this.setState((state) => {
+          const maxStartLine = Math.max(1, state.startFromLine.maxStartLine || 1);
+          const parsed = Math.floor(Number(line));
+          const clamped = Number.isFinite(parsed)
+            ? Math.max(1, Math.min(parsed, maxStartLine))
+            : 1;
+          if (clamped === state.startFromLine.startLine) {
+            return null;
+          }
+          return {
+            startFromLine: {
+              ...state.startFromLine,
+              startLine: clamped,
+            }
+          };
+        });
+      },
+      resetStartLine: () => {
+        this.setState((state) => ({
+          startFromLine: {
+            ...state.startFromLine,
+            startLine: 1,
+          }
+        }));
+      },
+      openStartFromLineModal: () => {
+        this.actions.openModal(MODAL_START_FROM_LINE);
+      },
+      startFromBeginning: () => {
+        this.setState((state) => ({
+          startFromLine: {
+            ...state.startFromLine,
+            startLine: 1,
+          },
+          modal: {
+            name: '',
+            params: {},
+          }
+        }), () => {
+          controller.command('gcode:start');
+        });
+      },
+      startFromLine: (options) => {
+        this.actions.closeModal();
+        controller.command('gcode:start', options);
       },
       dismissNotification: () => {
         this.setState((state) => ({
@@ -300,13 +401,20 @@ class VisualizerWidget extends PureComponent {
           view3D: !!this.visualizer
         };
 
+        const { userLineCount } = parseNonEmptyLines(gcode);
         const updater = (state) => ({
+          startFromLine: {
+            startLine: 1,
+            maxStartLine: Math.max(1, userLineCount),
+          },
           gcode: {
             ...state.gcode,
             loading: false,
             rendering: capable.view3D,
             ready: !capable.view3D,
             content: gcode,
+            programLine: null,
+            startLine: 1,
             isProbeCompensationApplied: isProbeCompensationApplied,
             bbox: {
               min: {
@@ -385,13 +493,23 @@ class VisualizerWidget extends PureComponent {
           zmax: 0
         };
 
+        this._cachedAnalysis = { key: null, value: null };
         this.setState((state) => ({
+          startFromLine: {
+            startLine: 1,
+            maxStartLine: 1,
+          },
+          modal: state.modal.name === MODAL_START_FROM_LINE
+            ? { name: '', params: {} }
+            : state.modal,
           gcode: {
             ...state.gcode,
             loading: false,
             rendering: false,
             ready: false,
             content: '',
+            programLine: null,
+            startLine: 1,
             isProbeCompensationApplied: false,
             bbox: {
               min: {
@@ -413,6 +531,10 @@ class VisualizerWidget extends PureComponent {
         console.assert(includes([WORKFLOW_STATE_IDLE, WORKFLOW_STATE_PAUSED], workflow.state));
 
         if (workflow.state === WORKFLOW_STATE_IDLE) {
+          if (this.state.startFromLine.startLine > 1) {
+            this.actions.openModal(MODAL_START_FROM_LINE);
+            return;
+          }
           controller.command('gcode:start');
           return;
         }
@@ -649,7 +771,7 @@ class VisualizerWidget extends PureComponent {
         this.actions.unloadGCode();
       },
       'sender:status': (data) => {
-        const { hold, holdReason, name, size, total, sent, received } = data;
+        const { hold, holdReason, name, size, total, sent, received, programLine, startLine } = data;
         const notification = {
           type: '',
           data: ''
@@ -699,7 +821,9 @@ class VisualizerWidget extends PureComponent {
             size,
             total,
             sent,
-            received
+            received,
+            programLine: typeof programLine === 'number' ? programLine : null,
+            startLine: typeof startLine === 'number' ? startLine : 1,
           },
           notification: {
             ...state.notification,
@@ -708,12 +832,21 @@ class VisualizerWidget extends PureComponent {
         }));
       },
       'workflow:state': (workflowState) => {
-        this.setState(state => ({
-          workflow: {
-            ...state.workflow,
-            state: workflowState
-          }
-        }));
+        this.setState(state => {
+          const finishedRun = state.workflow.state === WORKFLOW_STATE_RUNNING && workflowState === WORKFLOW_STATE_IDLE;
+          return {
+            workflow: {
+              ...state.workflow,
+              state: workflowState
+            },
+            startFromLine: finishedRun
+              ? { ...state.startFromLine, startLine: 1 }
+              : state.startFromLine,
+            gcode: finishedRun
+              ? { ...state.gcode, programLine: null, startLine: 1 }
+              : state.gcode,
+          };
+        });
       },
       'controller:settings': (type, controllerSettings) => {
         this.setState(state => ({
@@ -993,7 +1126,13 @@ class VisualizerWidget extends PureComponent {
           total: 0,
           sent: 0,
           received: 0,
+          programLine: null,
+          startLine: 1,
           isProbeCompensationApplied: false
+        },
+        startFromLine: {
+          startLine: 1,
+          maxStartLine: 1,
         },
         disabled: this.config.get('disabled', false),
         projection: this.config.get('projection', 'orthographic'),
@@ -1077,8 +1216,34 @@ class VisualizerWidget extends PureComponent {
     }
 
     render() {
+      const canRun = this.canRunJob();
+      const showScrubber = (
+        this.state.gcode.ready &&
+        this.state.workflow.state === WORKFLOW_STATE_IDLE &&
+        this.state.startFromLine.maxStartLine > 1 &&
+        !this.state.gcode.loading &&
+        !this.state.gcode.rendering
+      );
+      const startFromLineAnalysis = (this.state.gcode.ready && this.state.gcode.content)
+        ? this.getStartFromLineAnalysis(
+          this.state.gcode.content,
+          this.state.startFromLine.startLine,
+          this.state.units
+        )
+        : null;
+      const previewClearanceZ = startFromLineAnalysis && startFromLineAnalysis.valid
+        ? startFromLineAnalysis.suggestedDefaults.clearanceZ
+        : null;
+      const previewUnits = startFromLineAnalysis && startFromLineAnalysis.valid
+        ? startFromLineAnalysis.units
+        : 'mm';
       const state = {
         ...this.state,
+        startFromLine: {
+          ...this.state.startFromLine,
+          previewClearanceZ,
+          previewUnits,
+        },
         isAgitated: this.isAgitated()
       };
       const actions = {
@@ -1119,6 +1284,14 @@ class VisualizerWidget extends PureComponent {
                 actions={actions}
               />
             )}
+            {state.modal.name === MODAL_START_FROM_LINE && startFromLineAnalysis && startFromLineAnalysis.valid && (
+              <StartFromLineModal
+                state={state}
+                actions={actions}
+                canRun={canRun}
+                analysis={startFromLineAnalysis}
+              />
+            )}
             <WorkflowControl
               showHeightmap={showVisualizer && state.heightmapVisible}
               state={state}
@@ -1143,6 +1316,15 @@ class VisualizerWidget extends PureComponent {
               <GCodeName
                 name={state.gcode.name}
                 isProbeCompensationApplied={state.gcode.isProbeCompensationApplied}
+                style={showScrubber ? { marginBottom: 84 } : undefined}
+              />
+            )}
+            {showScrubber && (
+              <StartFromLineControl
+                state={state}
+                actions={actions}
+                canRun={canRun}
+                analysis={startFromLineAnalysis}
               />
             )}
             {showNotifications && (

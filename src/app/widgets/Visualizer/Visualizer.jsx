@@ -11,20 +11,22 @@ import ReactDOM from 'react-dom';
 import * as THREE from 'three';
 import {
   IMPERIAL_UNITS,
-  METRIC_UNITS
+  METRIC_UNITS,
+  WORKFLOW_STATE_IDLE
 } from 'app/constants';
 import CombinedCamera from 'app/lib/three/CombinedCamera';
 import TrackballControls from 'app/lib/three/TrackballControls';
 import * as WebGL from 'app/lib/three/WebGL';
 import log from 'app/lib/log';
 import { getRenderPixelRatio } from 'app/lib/pixel-ratio';
-import { mapValueToUnits } from 'app/lib/units';
+import { in2mm, mapValueToUnits } from 'app/lib/units';
 import store from 'app/store';
 import { getBoundingBox, loadSTL, loadTexture } from './helpers';
 import Viewport from './Viewport';
 import CoordinateAxes from './CoordinateAxes';
 import Cuboid from './Cuboid';
 import CuttingPointer from './CuttingPointer';
+import PreviewToolhead from './PreviewToolhead';
 import GridLine from './GridLine';
 import PivotPoint3 from './PivotPoint3';
 import TextSprite from './TextSprite';
@@ -174,6 +176,7 @@ class Visualizer extends Component {
         }
         this.updateCuttingToolPosition();
         this.updateCuttingPointerPosition();
+        this.updatePreviewToolhead();
         this.updateLimitsPosition();
         this.updateProbeVisualizationPosition();
         if (this.group) {
@@ -206,6 +209,7 @@ class Visualizer extends Component {
 
       this.updateCuttingToolPosition();
       this.updateCuttingPointerPosition();
+      this.updatePreviewToolhead();
       this.updateLimitsPosition();
       this.updateProbeVisualizationPosition();
 
@@ -244,6 +248,7 @@ class Visualizer extends Component {
       this.viewport = null;
       this.cuttingTool = null;
       this.cuttingPointer = null;
+      this.previewToolhead = null;
       this.limits = null;
       this.gcodeVisualizer = null;
     }
@@ -317,10 +322,34 @@ class Visualizer extends Component {
         needUpdateScene = true;
       }
 
-      // Update gcode visualizer's frame index
+      // Update gcode visualizer's frame index and start-from-line preview
       if (this.gcodeVisualizer) {
-        const frameIndex = state.gcode.sent;
-        this.gcodeVisualizer.setFrameIndex(frameIndex);
+        const isIdle = state.workflow.state === WORKFLOW_STATE_IDLE;
+        const startLine = _get(state, 'startFromLine.startLine', 1);
+        const prevStartLine = _get(prevState, 'startFromLine.startLine', 1);
+        const prevWorkflowState = prevState.workflow.state;
+        const prevClearanceZ = _get(prevState, 'startFromLine.previewClearanceZ');
+        const nextClearanceZ = _get(state, 'startFromLine.previewClearanceZ');
+
+        if (isIdle && state.gcode.ready) {
+          this.gcodeVisualizer.setCompletedLines(Math.max(0, startLine - 1));
+          if (startLine !== prevStartLine || prevWorkflowState !== state.workflow.state || prevClearanceZ !== nextClearanceZ || prevState.gcode.ready !== state.gcode.ready) {
+            this.updatePreviewToolhead();
+            needUpdateScene = true;
+          }
+        } else {
+          const activeLine = typeof state.gcode.programLine === 'number'
+            ? state.gcode.programLine
+            : state.gcode.sent;
+          this.gcodeVisualizer.setCompletedLines(activeLine);
+          if (this.previewToolhead && this.previewToolhead.visible) {
+            this.previewToolhead.visible = false;
+            needUpdateScene = true;
+          }
+        }
+      } else if (this.previewToolhead && this.previewToolhead.visible) {
+        this.previewToolhead.visible = false;
+        needUpdateScene = true;
       }
 
       // Projection
@@ -1066,6 +1095,13 @@ class Visualizer extends Component {
         this.group.add(this.cuttingPointer);
       }
 
+      { // Preview Toolhead (Start-from-line marker)
+        this.previewToolhead = new PreviewToolhead();
+        this.previewToolhead.name = 'PreviewToolhead';
+        this.previewToolhead.visible = false;
+        this.group.add(this.previewToolhead);
+      }
+
       { // Limits
         const limits = _get(this.machineProfile, 'limits');
         const { xmin = 0, xmax = 0, ymin = 0, ymax = 0, zmin = 0, zmax = 0 } = { ...limits };
@@ -1278,6 +1314,45 @@ class Visualizer extends Component {
       this.cuttingPointer.position.set(x0, y0, z0);
     }
 
+    // Update start-from-line preview toolhead position and clearance drop line
+    updatePreviewToolhead() {
+      if (!this.previewToolhead) {
+        return;
+      }
+
+      const { state } = this.props;
+      const startLine = _get(state, 'startFromLine.startLine', 1);
+      const isIdle = state.workflow.state === WORKFLOW_STATE_IDLE;
+      const shouldShow = Boolean(
+        state.gcode.ready &&
+        isIdle &&
+        startLine > 1 &&
+        this.gcodeVisualizer
+      );
+
+      this.previewToolhead.visible = shouldShow;
+      if (!shouldShow) {
+        return;
+      }
+
+      const pivotPoint = this.pivotPoint.get();
+      const pos = this.gcodeVisualizer.getFramePosition(startLine - 1);
+      this.previewToolhead.position.set(
+        pos.x - pivotPoint.x,
+        pos.y - pivotPoint.y,
+        pos.z - pivotPoint.z
+      );
+
+      const clearanceZ = _get(state, 'startFromLine.previewClearanceZ');
+      const previewUnits = _get(state, 'startFromLine.previewUnits', 'mm');
+      if (Number.isFinite(clearanceZ)) {
+        const clearanceZMm = previewUnits === 'in' ? in2mm(clearanceZ) : clearanceZ;
+        this.previewToolhead.updateClearanceDrop(clearanceZMm - pos.z);
+      } else {
+        this.previewToolhead.updateClearanceDrop(0);
+      }
+    }
+
     // Update limits position
     updateLimitsPosition() {
       if (!this.limits) {
@@ -1360,6 +1435,7 @@ class Visualizer extends Component {
       // Update position
       this.updateCuttingToolPosition();
       this.updateCuttingPointerPosition();
+      this.updatePreviewToolhead();
       this.updateLimitsPosition();
       this.updateProbeVisualizationPosition();
 
@@ -1409,6 +1485,7 @@ class Visualizer extends Component {
         // Update positions after resetting pivot point
         this.updateCuttingToolPosition();
         this.updateCuttingPointerPosition();
+        this.updatePreviewToolhead();
         this.updateLimitsPosition();
         this.updateProbeVisualizationPosition();
 

@@ -12,6 +12,7 @@ import Anchor from 'app/components/Anchor';
 import Panel from 'app/components/Panel';
 import i18n from 'app/lib/i18n';
 import { formatBytes } from 'app/lib/numeral';
+import { WORKFLOW_STATE_IDLE } from '../../constants';
 import styles from './dashboard.styl';
 
 class Dashboard extends PureComponent {
@@ -32,16 +33,26 @@ class Dashboard extends PureComponent {
 
     lines = [];
 
-    renderItem = ({ index, style }) => (
-      <div key={index} style={style}>
-        <div className={styles.line}>
-          <span className={cx(styles.label, styles.labelDefault)}>
-            {index + 1}
-          </span>
-          {escape(this.lines[index])}
+    renderItem = ({ index, style }) => {
+      const { state } = this.props;
+      const isIdle = get(state, 'workflow.state') === WORKFLOW_STATE_IDLE;
+      const startLine = get(state, 'startFromLine.startLine', 1);
+      const isSelectedStartLine = isIdle && startLine > 1 && index === startLine - 1;
+      const rowStyle = isSelectedStartLine
+        ? { ...style, backgroundColor: 'var(--color-mark-bg)', fontWeight: 'bold' }
+        : style;
+
+      return (
+        <div key={index} style={rowStyle}>
+          <div className={styles.line}>
+            <span className={cx(styles.label, styles.labelDefault)}>
+              {index + 1}
+            </span>
+            {escape(this.lines[index])}
+          </div>
         </div>
-      </div>
-    );
+      );
+    };
 
     resizeVirtualList = throttle(() => {
       if (!this.node.virtualList) {
@@ -91,7 +102,12 @@ class Dashboard extends PureComponent {
       };
       const filename = state.gcode.name || 'noname.nc';
       const filesize = state.gcode.ready ? formatBytes(state.gcode.size, 0) : '';
-      const { sent = 0, total = 0 } = state.gcode;
+      const { sent = 0, total = 0, programLine = null } = state.gcode;
+      const isIdle = get(state, 'workflow.state') === WORKFLOW_STATE_IDLE;
+      const startLine = get(state, 'startFromLine.startLine', 1);
+      const scrollToIndex = (isIdle && startLine > 1)
+        ? startLine - 1
+        : (typeof programLine === 'number' ? programLine : sent);
       const { virtualList } = this.state;
       const rowHeight = 20;
 
@@ -156,7 +172,7 @@ class Dashboard extends PureComponent {
                   itemCount={this.lines.length}
                   itemSize={rowHeight}
                   renderItem={this.renderItem}
-                  scrollToIndex={sent}
+                  scrollToIndex={scrollToIndex}
                 />
               )}
               {this.lines.length === 0 && (

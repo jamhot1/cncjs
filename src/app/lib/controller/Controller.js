@@ -407,7 +407,7 @@ class Controller {
     // - Unload G-code
     //   controller.command('gcode:unload')
     // - Start sending G-code
-    //   controller.command('gcode:start')
+    //   controller.command('gcode:start', options /* optional */)
     // - Stop sending G-code
     //   controller.command('gcode:stop', { force: true })
     // - Pause

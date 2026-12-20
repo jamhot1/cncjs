@@ -230,4 +230,75 @@ describe('Sender', () => {
       });
     });
   });
+
+  describe('startFrom mid-job streaming', () => {
+    test('streams preamble and overridden body lines in send-response mode and restores on rewind', () => {
+      const sender = new Sender(SP_TYPE_SEND_RESPONSE);
+      const sentLines = [];
+      sender.on('data', (line) => {
+        sentLines.push(line.trim());
+        sender.ack();
+      });
+
+      const program = ['G21', 'G90', 'G0 X10 Y20', 'X30 Y40', 'M5'].join('\n');
+      expect(sender.load('part.nc', program)).toBe(true);
+      expect(sender.startFrom(3, ['G0 Z10', 'G0 X10 Y20'], { 0: 'G1 X30 Y40' })).toBe(true);
+
+      expect(sender.toJSON()).toMatchObject({
+        total: 4,
+        sent: 0,
+        received: 0,
+        startLine: 4,
+        preambleCount: 2,
+        originalTotal: 5,
+        programLine: 3,
+      });
+
+      while (sender.state.sent < sender.state.total) {
+        sender.next();
+      }
+
+      expect(sentLines).toEqual([
+        'G0 Z10',
+        'G0 X10 Y20',
+        'G1 X30 Y40',
+        'M5',
+      ]);
+      expect(sender.toJSON()).toMatchObject({
+        startLine: 4,
+        preambleCount: 2,
+        originalTotal: 5,
+        programLine: 5,
+      });
+
+      expect(sender.rewind()).toBe(true);
+      expect(sender.state.total).toBe(5);
+      expect(sender.toJSON().startLine).toBeUndefined();
+    });
+
+    test('streams preamble and body lines in character-counting mode and validates bounds', () => {
+      const sender = new Sender(SP_TYPE_CHAR_COUNTING, { bufferSize: 128 });
+      const sentLines = [];
+      sender.on('data', (line) => {
+        sentLines.push(line.trim());
+        sender.ack();
+      });
+
+      expect(sender.startFrom(0, [])).toBe(false);
+      expect(sender.load('part.nc', 'G21\nG0 X5\nG1 X10 F500\nM5')).toBe(true);
+      expect(sender.startFrom(-1, [])).toBe(false);
+      expect(sender.startFrom(4, [])).toBe(false);
+      expect(sender.startFrom(2, ['G0 Z5'], {})).toBe(true);
+
+      while (sender.state.sent < sender.state.total) {
+        sender.next();
+      }
+
+      expect(sentLines).toEqual([
+        'G0 Z5',
+        'G1 X10 F500',
+        'M5',
+      ]);
+    });
+  });
 });

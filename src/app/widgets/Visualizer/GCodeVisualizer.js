@@ -36,11 +36,17 @@ class GCodeVisualizer {
     // ]
     this.frames = []; // Example
     this.frameIndex = 0;
+    this.completedVertexCount = 0;
 
     return this;
   }
 
   render(gcode) {
+    this.frames = [];
+    this.frameIndex = 0;
+    this.completedVertexCount = 0;
+    this.geometry = new THREE.Geometry();
+
     const toolpath = new Toolpath({
       // @param {object} modal The modal object.
       // @param {object} v1 A 3D vector of the start point.
@@ -103,10 +109,20 @@ class GCodeVisualizer {
       child.geometry.dispose();
     }
 
-    toolpath.loadFromStringSync(gcode, (line, index) => {
+    const normalizedGcode = String(gcode || '')
+      .split(/\r?\n/)
+      .filter(line => line.trim().length > 0)
+      .join('\n');
+
+    toolpath.loadFromStringSync(normalizedGcode, (line, index) => {
+      const vertexIndex = this.geometry.vertices.length;
+      const lastVertex = vertexIndex > 0 ? this.geometry.vertices[vertexIndex - 1] : null;
       this.frames.push({
         data: line,
-        vertexIndex: this.geometry.vertices.length // remember current vertex index
+        vertexIndex, // remember current vertex index
+        position: lastVertex
+          ? { x: lastVertex.x, y: lastVertex.y, z: lastVertex.z }
+          : { x: 0, y: 0, z: 0 }
       });
     });
 
@@ -132,6 +148,51 @@ class GCodeVisualizer {
     });
 
     return this.group;
+  }
+
+  getFramePosition(startIndex) {
+    if (!Number.isFinite(startIndex) || startIndex <= 0 || this.frames.length === 0) {
+      return { x: 0, y: 0, z: 0 };
+    }
+    const prevIdx = Math.min(Math.floor(startIndex) - 1, this.frames.length - 1);
+    const frame = this.frames[prevIdx];
+    if (!frame || !frame.position) {
+      return { x: 0, y: 0, z: 0 };
+    }
+    return {
+      x: frame.position.x,
+      y: frame.position.y,
+      z: frame.position.z
+    };
+  }
+
+  setCompletedLines(completedCount) {
+    if (this.frames.length === 0) {
+      return;
+    }
+
+    const workpiece = this.group.children[0];
+    if (!workpiece) {
+      return;
+    }
+
+    const clampedCount = Math.max(0, Math.min(Math.floor(completedCount) || 0, this.frames.length));
+    const targetVertexCount = clampedCount > 0 ? this.frames[clampedCount - 1].vertexIndex : 0;
+
+    if (targetVertexCount > this.completedVertexCount) {
+      for (let i = this.completedVertexCount; i < targetVertexCount; ++i) {
+        workpiece.geometry.colors[i] = defaultColor;
+      }
+      workpiece.geometry.colorsNeedUpdate = true;
+    } else if (targetVertexCount < this.completedVertexCount) {
+      for (let i = targetVertexCount; i < this.completedVertexCount; ++i) {
+        workpiece.geometry.colors[i] = this.geometry.colors[i];
+      }
+      workpiece.geometry.colorsNeedUpdate = true;
+    }
+
+    this.completedVertexCount = targetVertexCount;
+    this.frameIndex = Math.max(0, Math.min(clampedCount, this.frames.length - 1));
   }
 
   setFrameIndex(frameIndex) {
@@ -163,6 +224,7 @@ class GCodeVisualizer {
       workpiece.geometry.colorsNeedUpdate = true;
     }
 
+    this.completedVertexCount = v2;
     this.frameIndex = frameIndex;
   }
 
