@@ -588,7 +588,7 @@ class Gamepad extends PureComponent {
             </span>
           )}
           {dryRunLog.map((entry) => (
-            <div key={`${entry.timestamp}-${entry.command}`}>
+            <div key={`${entry.timestamp}-${entry.action}-${entry.command}`}>
               [{new Date(entry.timestamp).toLocaleTimeString()}] {entry.action}: <strong>{entry.command}</strong>
             </div>
           ))}
