@@ -4,6 +4,7 @@ import { trackPage } from '../lib/analytics';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import Workspace from './Workspace';
+import Gamepad from './Gamepad';
 import Settings from './Settings';
 import styles from './App.styl';
 
@@ -16,6 +17,7 @@ class App extends PureComponent {
       const { location } = this.props;
       const accepted = ([
         '/workspace',
+        '/gamepad',
         '/settings',
         '/settings/general',
         '/settings/workspace',
@@ -56,6 +58,8 @@ class App extends PureComponent {
                   display: (location.pathname !== '/workspace') ? 'none' : 'block'
                 }}
               />
+              {location.pathname === '/gamepad' &&
+                <Gamepad {...this.props} />}
               {location.pathname.indexOf('/settings') === 0 &&
                 <Settings {...this.props} />}
             </div>

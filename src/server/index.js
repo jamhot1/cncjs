@@ -19,6 +19,7 @@ import webappengine from 'webappengine';
 import settings from './config/settings';
 import app from './app';
 import cncengine from './services/cncengine';
+import gamepad from './services/gamepad';
 import monitor from './services/monitor';
 import config from './services/configstore';
 import logger, { setLevel } from './lib/logger';
@@ -235,6 +236,9 @@ const createServer = (options, callback) => {
     .on('ready', (server) => {
       // cncengine service
       cncengine.start(server, options.controller || config.get('controller', ''));
+
+      // gamepad / bluetooth controller service
+      gamepad.start();
 
       const address = server.address().address;
       const port = server.address().port;

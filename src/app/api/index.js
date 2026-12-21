@@ -724,6 +724,50 @@ machines.run = (id) => new Promise((resolve, reject) => {
     });
 });
 
+//
+// Bluetooth Controller / Gamepad
+//
+const gamepad = {};
+
+const gamepadPost = (url, body = {}) => new Promise((resolve, reject) => {
+  authrequest
+    .post(url)
+    .send(body)
+    .end((err, res) => {
+      if (err) {
+        reject(res);
+      } else {
+        resolve(res);
+      }
+    });
+});
+
+gamepad.getStatus = () => new Promise((resolve, reject) => {
+  authrequest
+    .get('/api/gamepad/status')
+    .end((err, res) => {
+      if (err) {
+        reject(res);
+      } else {
+        resolve(res);
+      }
+    });
+});
+
+gamepad.scanBluetooth = (duration = 10) => gamepadPost('/api/gamepad/bluetooth/scan', { duration });
+gamepad.connectBluetooth = (mac) => gamepadPost('/api/gamepad/bluetooth/connect', { mac });
+gamepad.disconnectBluetooth = (mac) => gamepadPost('/api/gamepad/bluetooth/disconnect', { mac });
+gamepad.removeBluetooth = (mac) => gamepadPost('/api/gamepad/bluetooth/remove', { mac });
+gamepad.openDevice = (devicePath) => gamepadPost('/api/gamepad/device/open', { devicePath });
+gamepad.closeDevice = () => gamepadPost('/api/gamepad/device/close');
+gamepad.setMode = (mode) => gamepadPost('/api/gamepad/mode', { mode });
+gamepad.setStepPreset = (stepPresetIndex) => gamepadPost('/api/gamepad/step', { stepPresetIndex });
+gamepad.updateConfig = (config) => gamepadPost('/api/gamepad/config', config);
+gamepad.startCapture = (actionId) => gamepadPost('/api/gamepad/capture/start', { actionId });
+gamepad.cancelCapture = () => gamepadPost('/api/gamepad/capture/cancel');
+gamepad.resetMappings = () => gamepadPost('/api/gamepad/mappings/reset');
+gamepad.triggerEstop = () => gamepadPost('/api/gamepad/estop');
+
 export default {
   getLatestVersion,
 
@@ -749,6 +793,9 @@ export default {
 
   // Watch Directory
   watch,
+
+  // Bluetooth Controller / Gamepad
+  gamepad,
 
   // Settings
   commands,

@@ -35,6 +35,20 @@ class Sidebar extends PureComponent {
             <li
               className={classNames(
                 'text-center',
+                { [styles.active]: pathname.indexOf('/gamepad') === 0 }
+              )}
+            >
+              <Link aria-label="Bluetooth Controller" to="/gamepad" title={i18n._('Bluetooth Controller')}>
+                <i
+                  aria-hidden="true"
+                  className="fa fa-gamepad"
+                  style={{ fontSize: 28, lineHeight: '32px' }}
+                />
+              </Link>
+            </li>
+            <li
+              className={classNames(
+                'text-center',
                 { [styles.active]: pathname.indexOf('/settings') === 0 }
               )}
             >

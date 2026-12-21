@@ -326,6 +326,22 @@ const appMain = () => {
     app.put(urljoin(settings.route, 'api/watch/file'), api.watch.writeFile);
     app.delete(urljoin(settings.route, 'api/watch/file'), api.watch.deleteFile);
     app.post(urljoin(settings.route, 'api/watch/file/rename'), api.watch.renameFile);
+
+    // Bluetooth Controller / Gamepad
+    app.get(urljoin(settings.route, 'api/gamepad/status'), api.gamepad.getStatus);
+    app.post(urljoin(settings.route, 'api/gamepad/bluetooth/scan'), api.gamepad.scanBluetooth);
+    app.post(urljoin(settings.route, 'api/gamepad/bluetooth/connect'), api.gamepad.connectBluetooth);
+    app.post(urljoin(settings.route, 'api/gamepad/bluetooth/disconnect'), api.gamepad.disconnectBluetooth);
+    app.post(urljoin(settings.route, 'api/gamepad/bluetooth/remove'), api.gamepad.removeBluetooth);
+    app.post(urljoin(settings.route, 'api/gamepad/device/open'), api.gamepad.openDevice);
+    app.post(urljoin(settings.route, 'api/gamepad/device/close'), api.gamepad.closeDevice);
+    app.post(urljoin(settings.route, 'api/gamepad/mode'), api.gamepad.setMode);
+    app.post(urljoin(settings.route, 'api/gamepad/step'), api.gamepad.setStepPreset);
+    app.post(urljoin(settings.route, 'api/gamepad/config'), api.gamepad.updateConfig);
+    app.post(urljoin(settings.route, 'api/gamepad/capture/start'), api.gamepad.startCapture);
+    app.post(urljoin(settings.route, 'api/gamepad/capture/cancel'), api.gamepad.cancelCapture);
+    app.post(urljoin(settings.route, 'api/gamepad/mappings/reset'), api.gamepad.resetMappings);
+    app.post(urljoin(settings.route, 'api/gamepad/estop'), api.gamepad.triggerEstop);
   }
 
   // page
